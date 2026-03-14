@@ -1,0 +1,971 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#000d1a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>CYBER//MEASURE</title>
+<link rel="manifest" href="manifest.json">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --cyan: #00f5ff;
+    --cyan-dim: #007a85;
+    --cyan-glow: rgba(0,245,255,0.15);
+    --blue: #0a84ff;
+    --bg: #000a14;
+    --panel: rgba(0,20,35,0.85);
+    --grid: rgba(0,180,220,0.07);
+    --danger: #ff2d55;
+    --success: #00ff88;
+    --text: #c8f0f5;
+    --mono: 'Share Tech Mono', monospace;
+    --display: 'Orbitron', monospace;
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    overflow: hidden;
+    width: 100vw;
+    height: 100dvh;
+    touch-action: none;
+  }
+
+  /* ── CAMERA ── */
+  #camera-wrap {
+    position: fixed; inset: 0; z-index: 0;
+  }
+  #video {
+    width: 100%; height: 100%;
+    object-fit: cover;
+    filter: saturate(0.6) brightness(0.75) contrast(1.1);
+  }
+
+  /* ── GRID OVERLAY ── */
+  #grid-overlay {
+    position: fixed; inset: 0; z-index: 1;
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+  }
+
+  /* ── SCANLINE ── */
+  #scanline {
+    position: fixed; left:0; right:0; z-index: 2;
+    height: 3px;
+    background: linear-gradient(90deg, transparent, var(--cyan), transparent);
+    opacity: 0.5;
+    pointer-events: none;
+    animation: scan 4s linear infinite;
+    box-shadow: 0 0 12px var(--cyan);
+  }
+  @keyframes scan { from { top: -4px; } to { top: 100dvh; } }
+
+  /* ── VIGNETTE ── */
+  #vignette {
+    position: fixed; inset: 0; z-index: 2;
+    background: radial-gradient(ellipse at center, transparent 50%, rgba(0,0,0,0.7) 100%);
+    pointer-events: none;
+  }
+
+  /* ── CANVAS ── */
+  #measure-canvas {
+    position: fixed; inset: 0; z-index: 3;
+    touch-action: none;
+  }
+
+  /* ── HEADER HUD ── */
+  #header {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+    padding: 14px 18px 10px;
+    background: linear-gradient(180deg, rgba(0,10,20,0.95) 0%, transparent 100%);
+    display: flex; align-items: center; justify-content: space-between;
+    pointer-events: none;
+  }
+  #logo {
+    font-family: var(--display);
+    font-size: 15px;
+    font-weight: 900;
+    color: var(--cyan);
+    letter-spacing: 3px;
+    text-shadow: 0 0 20px var(--cyan), 0 0 40px rgba(0,245,255,0.3);
+  }
+  #logo span { color: rgba(0,245,255,0.4); }
+  #status-bar {
+    font-size: 9px;
+    color: var(--cyan-dim);
+    letter-spacing: 2px;
+    text-align: right;
+    line-height: 1.6;
+  }
+  .status-dot {
+    display: inline-block; width:6px; height:6px;
+    border-radius:50%; background: var(--success);
+    box-shadow: 0 0 6px var(--success);
+    animation: blink 2s ease-in-out infinite;
+  }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  /* ── MODE SELECTOR ── */
+  #mode-bar {
+    position: fixed; top: 70px; left: 50%; transform: translateX(-50%);
+    z-index: 10;
+    display: flex; gap: 2px;
+    background: rgba(0,10,20,0.8);
+    border: 1px solid var(--cyan-dim);
+    padding: 2px;
+  }
+  .mode-btn {
+    padding: 7px 16px;
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: var(--cyan-dim);
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-transform: uppercase;
+  }
+  .mode-btn.active {
+    background: var(--cyan);
+    color: var(--bg);
+    font-weight: bold;
+    box-shadow: 0 0 15px var(--cyan);
+  }
+
+  /* ── RESULT PANEL ── */
+  #result-panel {
+    position: fixed; bottom: 140px; left: 50%; transform: translateX(-50%);
+    z-index: 10;
+    background: var(--panel);
+    border: 1px solid var(--cyan);
+    padding: 14px 28px;
+    min-width: 240px;
+    text-align: center;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 0 30px rgba(0,245,255,0.2), inset 0 0 20px rgba(0,245,255,0.03);
+    transition: opacity 0.3s;
+    pointer-events: none;
+  }
+  #result-panel.hidden { opacity: 0; }
+  #result-label {
+    font-size: 9px; letter-spacing: 3px; color: var(--cyan-dim);
+    margin-bottom: 6px; text-transform: uppercase;
+  }
+  #result-value {
+    font-family: var(--display);
+    font-size: 28px;
+    font-weight: 700;
+    color: var(--cyan);
+    text-shadow: 0 0 20px var(--cyan);
+    letter-spacing: 2px;
+  }
+  #result-sub {
+    font-size: 10px; color: var(--cyan-dim);
+    margin-top: 4px; letter-spacing: 2px;
+  }
+
+  /* corner decorations */
+  #result-panel::before, #result-panel::after {
+    content: '';
+    position: absolute;
+    width: 10px; height: 10px;
+    border-color: var(--cyan);
+    border-style: solid;
+  }
+  #result-panel::before { top:-1px; left:-1px; border-width: 2px 0 0 2px; }
+  #result-panel::after  { bottom:-1px; right:-1px; border-width: 0 2px 2px 0; }
+
+  /* ── BOTTOM BAR ── */
+  #bottom-bar {
+    position: fixed; bottom: 0; left: 0; right: 0; z-index: 10;
+    padding: 12px 16px 28px;
+    background: linear-gradient(0deg, rgba(0,10,20,0.97) 0%, transparent 100%);
+    display: flex; gap: 10px; align-items: center; justify-content: center;
+  }
+  .action-btn {
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 10px 20px;
+    background: rgba(0,20,35,0.9);
+    border: 1px solid var(--cyan-dim);
+    color: var(--cyan);
+    font-family: var(--mono);
+    font-size: 9px;
+    letter-spacing: 2px;
+    cursor: pointer;
+    transition: all 0.15s;
+    text-transform: uppercase;
+    min-width: 80px;
+  }
+  .action-btn:active {
+    background: var(--cyan-glow);
+    border-color: var(--cyan);
+    box-shadow: 0 0 20px var(--cyan-glow);
+  }
+  .action-btn svg { width:20px; height:20px; }
+  #btn-clear { border-color: var(--danger); color: var(--danger); }
+  #btn-clear:active { background: rgba(255,45,85,0.15); }
+  #btn-snap { border-color: var(--cyan); position: relative; overflow: hidden; }
+  #btn-snap::after {
+    content: '';
+    position: absolute; inset: 0;
+    background: linear-gradient(135deg, transparent 40%, rgba(0,245,255,0.1) 100%);
+  }
+
+  /* ── CROSSHAIR ── */
+  #crosshair {
+    position: fixed; top:50%; left:50%;
+    transform: translate(-50%,-50%);
+    z-index: 4; pointer-events: none;
+    width: 40px; height: 40px;
+  }
+  #crosshair::before, #crosshair::after {
+    content: '';
+    position: absolute; background: var(--cyan);
+    opacity: 0.6;
+  }
+  #crosshair::before { top:50%; left:0; right:0; height:1px; transform:translateY(-50%); }
+  #crosshair::after  { left:50%; top:0; bottom:0; width:1px; transform:translateX(-50%); }
+
+  /* ── CORNER BRACKETS ── */
+  .bracket {
+    position: fixed; z-index: 4; pointer-events: none;
+    width: 24px; height: 24px;
+    border-color: var(--cyan);
+    border-style: solid;
+    opacity: 0.4;
+  }
+  .bracket.tl { top:12px; left:12px; border-width:2px 0 0 2px; }
+  .bracket.tr { top:12px; right:12px; border-width:2px 2px 0 0; }
+  .bracket.bl { bottom:12px; left:12px; border-width:0 0 2px 2px; }
+  .bracket.br { bottom:12px; right:12px; border-width:0 2px 2px 0; }
+
+  /* ── HINT ── */
+  #hint {
+    position: fixed; top: 115px; left: 50%; transform: translateX(-50%);
+    z-index: 10;
+    font-size: 9px; letter-spacing: 2px;
+    color: rgba(0,245,255,0.5);
+    white-space: nowrap;
+    pointer-events: none;
+    text-align: center;
+    transition: opacity 0.3s;
+  }
+
+  /* ── CALIBRATE NOTE ── */
+  #cal-note {
+    position: fixed; top: 135px; left: 50%; transform: translateX(-50%);
+    z-index: 10;
+    font-size: 8px; letter-spacing: 1px;
+    color: rgba(255,165,0,0.6);
+    white-space: nowrap;
+    pointer-events: none;
+    text-align: center;
+  }
+
+  /* ── FLASH ── */
+  #flash {
+    position: fixed; inset: 0; z-index: 20;
+    background: var(--cyan);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.05s;
+  }
+
+  /* ── NO CAMERA ── */
+  #no-cam {
+    position: fixed; inset: 0; z-index: 30;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    background: var(--bg); gap: 16px;
+    text-align: center; padding: 32px;
+  }
+  #no-cam h2 { font-family: var(--display); color: var(--danger); letter-spacing:3px; font-size:14px; }
+  #no-cam p  { font-size: 11px; color: var(--cyan-dim); line-height: 1.7; letter-spacing:1px; }
+  #btn-allow {
+    margin-top: 8px;
+    padding: 12px 28px;
+    background: transparent;
+    border: 1px solid var(--cyan);
+    color: var(--cyan);
+    font-family: var(--mono);
+    font-size: 11px; letter-spacing:3px;
+    cursor: pointer;
+  }
+
+  /* ── CALIBRATION MODAL ── */
+  #cal-modal {
+    position: fixed; inset: 0; z-index: 40;
+    background: rgba(0,0,0,0.85);
+    display: flex; align-items: center; justify-content: center;
+    backdrop-filter: blur(4px);
+  }
+  #cal-modal.hidden { display: none; }
+  #cal-box {
+    background: var(--panel);
+    border: 1px solid var(--cyan);
+    padding: 28px 24px;
+    max-width: 320px; width: 90%;
+    box-shadow: 0 0 40px rgba(0,245,255,0.2);
+    text-align: center;
+  }
+  #cal-box h3 { font-family: var(--display); color: var(--cyan); letter-spacing:3px; font-size:12px; margin-bottom:12px; }
+  #cal-box p  { font-size:10px; color: var(--cyan-dim); line-height:1.7; margin-bottom:16px; }
+  #cal-input {
+    width:100%; padding:10px; background:rgba(0,30,50,0.9);
+    border:1px solid var(--cyan); color:var(--cyan);
+    font-family:var(--mono); font-size:18px; text-align:center;
+    letter-spacing:3px; margin-bottom:12px;
+  }
+  #cal-submit {
+    width:100%; padding:11px;
+    background: var(--cyan); color: var(--bg);
+    border:none; font-family:var(--display);
+    font-size:11px; letter-spacing:3px; cursor:pointer;
+    font-weight:700;
+  }
+  #cal-skip {
+    width:100%; padding:8px; margin-top:6px;
+    background:transparent; color:var(--cyan-dim);
+    border:1px solid var(--cyan-dim); font-family:var(--mono);
+    font-size:9px; letter-spacing:2px; cursor:pointer;
+  }
+</style>
+</head>
+<body>
+
+<!-- Camera -->
+<div id="camera-wrap">
+  <video id="video" autoplay playsinline muted></video>
+</div>
+
+<!-- Visual layers -->
+<div id="grid-overlay"></div>
+<div id="scanline"></div>
+<div id="vignette"></div>
+<div id="crosshair"></div>
+<div class="bracket tl"></div>
+<div class="bracket tr"></div>
+<div class="bracket bl"></div>
+<div class="bracket br"></div>
+<div id="flash"></div>
+
+<!-- Canvas for drawing -->
+<canvas id="measure-canvas"></canvas>
+
+<!-- Header -->
+<div id="header">
+  <div id="logo">CYBER<span>//</span>MEASURE</div>
+  <div id="status-bar">
+    <span class="status-dot"></span> SYS ONLINE<br>
+    <span id="sensor-status">GYRO: INIT</span>
+  </div>
+</div>
+
+<!-- Mode selector -->
+<div id="mode-bar">
+  <button class="mode-btn active" id="btn-two">⊕ 2-PUNKT</button>
+  <button class="mode-btn" id="btn-box">⬜ REKTANGEL</button>
+  <button class="mode-btn" id="btn-cal">⚙ KALIBRERA</button>
+</div>
+
+<div id="hint">TRYCK PÅ TVÅ PUNKTER FÖR ATT MÄTA</div>
+<div id="cal-note">⚠ KALIBRERA FÖR EXAKTA MÅT</div>
+
+<!-- Result -->
+<div id="result-panel" class="hidden">
+  <div id="result-label">MÄTT AVSTÅND</div>
+  <div id="result-value">—</div>
+  <div id="result-sub">mm</div>
+</div>
+
+<!-- Bottom bar -->
+<div id="bottom-bar">
+  <button class="action-btn" id="btn-clear">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>
+    </svg>
+    RENSA
+  </button>
+  <button class="action-btn" id="btn-snap">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <rect x="2" y="6" width="20" height="14" rx="2"/>
+      <circle cx="12" cy="13" r="3"/>
+      <path d="M8 6l1.5-2h5L16 6"/>
+    </svg>
+    SPARA
+  </button>
+</div>
+
+<!-- No camera -->
+<div id="no-cam" style="display:none">
+  <h2>⚠ KAMERA NEKAD</h2>
+  <p>CYBER//MEASURE behöver kameraåtkomst.<br>Tillåt i webbläsarens inställningar.</p>
+  <button id="btn-allow">TILLÅT KAMERA</button>
+</div>
+
+<!-- Calibration modal -->
+<div id="cal-modal" class="hidden">
+  <div id="cal-box">
+    <h3>⚙ KALIBRERING</h3>
+    <p>Placera ett känt föremål i bild.<br>Tryck på dess två ytterkanter,<br>ange sedan faktisk storlek (mm).</p>
+    <input id="cal-input" type="number" placeholder="ex: 85 (kreditkort)" min="1" max="9999">
+    <button id="cal-submit">KALIBRERA</button>
+    <button id="cal-skip">SKIPPA (använd estimat)</button>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════
+const state = {
+  mode: 'twopoint', // twopoint | bbox
+  points: [],       // [{x,y}]
+  boxStart: null,
+  boxEnd: null,
+  isDragging: false,
+  calibrated: false,
+  mmPerPixel: null,   // set after calibration
+  pendingCalib: false,// waiting for 2 points to calibrate
+  lastMeasure: null,  // {type, values}
+};
+
+// ═══════════════════════════════════════════
+// ELEMENTS
+// ═══════════════════════════════════════════
+const video   = document.getElementById('video');
+const canvas  = document.getElementById('measure-canvas');
+const ctx     = canvas.getContext('2d');
+const noCam   = document.getElementById('no-cam');
+const flash   = document.getElementById('flash');
+const hint    = document.getElementById('hint');
+const calNote = document.getElementById('cal-note');
+
+const resultPanel = document.getElementById('result-panel');
+const resultLabel = document.getElementById('result-label');
+const resultValue = document.getElementById('result-value');
+const resultSub   = document.getElementById('result-sub');
+
+// ═══════════════════════════════════════════
+// CAMERA INIT
+// ═══════════════════════════════════════════
+async function initCamera() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
+      audio: false
+    });
+    video.srcObject = stream;
+    video.onloadedmetadata = () => {
+      resizeCanvas();
+      noCam.style.display = 'none';
+    };
+  } catch (e) {
+    noCam.style.display = 'flex';
+  }
+}
+
+document.getElementById('btn-allow').onclick = initCamera;
+initCamera();
+
+// ═══════════════════════════════════════════
+// CANVAS RESIZE
+// ═══════════════════════════════════════════
+function resizeCanvas() {
+  canvas.width  = window.innerWidth;
+  canvas.height = window.innerHeight;
+  redraw();
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+// ═══════════════════════════════════════════
+// ESTIMATION — fallback without calibration
+// Assumes ~1500mm viewing distance, ~6mm/px physical sensor factor
+// ═══════════════════════════════════════════
+function estimateMmPerPixel() {
+  // Rough estimate: typical phone camera at arm's length ~60cm
+  // Reference: phone screen is ~140mm wide, ~393px CSS → ~0.36 mm/px on screen
+  // Camera covers wider FOV — scale factor ≈ 3–4x at 60cm distance
+  // This is approximate! Calibration gives real accuracy.
+  return 0.45; // mm per pixel — good approximation for objects at ~50cm
+}
+
+function pixelsToMm(px) {
+  const factor = state.mmPerPixel || estimateMmPerPixel();
+  return px * factor;
+}
+
+// ═══════════════════════════════════════════
+// DRAWING
+// ═══════════════════════════════════════════
+const CYAN = '#00f5ff';
+const CYAN_DIM = '#007a85';
+const DANGER = '#ff2d55';
+const SUCCESS = '#00ff88';
+
+function drawPoint(x, y, label, color = CYAN) {
+  // Outer ring
+  ctx.beginPath();
+  ctx.arc(x, y, 14, 0, Math.PI * 2);
+  ctx.strokeStyle = color + '40';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  // Inner dot
+  ctx.beginPath();
+  ctx.arc(x, y, 5, 0, Math.PI * 2);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 12;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  // Cross
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x - 10, y); ctx.lineTo(x - 6, y);
+  ctx.moveTo(x + 6, y);  ctx.lineTo(x + 10, y);
+  ctx.moveTo(x, y - 10); ctx.lineTo(x, y - 6);
+  ctx.moveTo(x, y + 6);  ctx.lineTo(x, y + 10);
+  ctx.stroke();
+  // Label
+  if (label) {
+    ctx.fillStyle = color;
+    ctx.font = '10px "Share Tech Mono"';
+    ctx.letterSpacing = '2px';
+    ctx.fillText(label, x + 14, y - 10);
+  }
+}
+
+function drawLine(p1, p2, mm) {
+  // Dashed line
+  ctx.beginPath();
+  ctx.setLineDash([6, 4]);
+  ctx.strokeStyle = CYAN;
+  ctx.lineWidth = 1.5;
+  ctx.shadowColor = CYAN;
+  ctx.shadowBlur = 8;
+  ctx.moveTo(p1.x, p1.y);
+  ctx.lineTo(p2.x, p2.y);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.shadowBlur = 0;
+
+  // Midpoint label
+  const mx = (p1.x + p2.x) / 2;
+  const my = (p1.y + p2.y) / 2;
+  const angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
+  const labelText = mm !== null ? `${mm.toFixed(1)} mm` : '...';
+
+  ctx.save();
+  ctx.translate(mx, my);
+  ctx.rotate(angle);
+  const tw = ctx.measureText(labelText).width + 16;
+  ctx.fillStyle = 'rgba(0,10,20,0.85)';
+  ctx.fillRect(-tw/2, -22, tw, 18);
+  ctx.strokeStyle = CYAN;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(-tw/2, -22, tw, 18);
+  ctx.fillStyle = CYAN;
+  ctx.font = 'bold 11px "Share Tech Mono"';
+  ctx.textAlign = 'center';
+  ctx.fillText(labelText, 0, -8);
+  ctx.restore();
+
+  // End ticks
+  [p1, p2].forEach(p => {
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(angle + Math.PI / 2);
+    ctx.strokeStyle = CYAN;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-6, 0); ctx.lineTo(6, 0);
+    ctx.stroke();
+    ctx.restore();
+  });
+}
+
+function drawBBox(start, end, wMm, hMm) {
+  if (!start || !end) return;
+  const x = Math.min(start.x, end.x);
+  const y = Math.min(start.y, end.y);
+  const w = Math.abs(end.x - start.x);
+  const h = Math.abs(end.y - start.y);
+  if (w < 4 || h < 4) return;
+
+  // Fill
+  ctx.fillStyle = 'rgba(0,245,255,0.04)';
+  ctx.fillRect(x, y, w, h);
+
+  // Border
+  ctx.strokeStyle = CYAN;
+  ctx.lineWidth = 1.5;
+  ctx.shadowColor = CYAN;
+  ctx.shadowBlur = 8;
+  ctx.setLineDash([8, 4]);
+  ctx.strokeRect(x, y, w, h);
+  ctx.setLineDash([]);
+  ctx.shadowBlur = 0;
+
+  // Corner marks
+  const cs = 12;
+  [[x,y],[x+w,y],[x,y+h],[x+w,y+h]].forEach(([cx,cy], i) => {
+    ctx.strokeStyle = CYAN;
+    ctx.lineWidth = 2;
+    ctx.shadowColor = CYAN; ctx.shadowBlur = 10;
+    ctx.beginPath();
+    const sx = i%2===0?1:-1, sy = i<2?1:-1;
+    ctx.moveTo(cx, cy + sy*cs); ctx.lineTo(cx, cy); ctx.lineTo(cx + sx*cs, cy);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  });
+
+  // Width label (top)
+  const wText = wMm !== null ? `${wMm.toFixed(1)} mm` : '...';
+  ctx.fillStyle = 'rgba(0,10,20,0.85)';
+  const ww = ctx.measureText(wText).width + 16;
+  ctx.fillRect(x + w/2 - ww/2, y - 24, ww, 18);
+  ctx.strokeStyle = CYAN; ctx.lineWidth=1;
+  ctx.strokeRect(x + w/2 - ww/2, y - 24, ww, 18);
+  ctx.fillStyle = CYAN;
+  ctx.font = 'bold 11px "Share Tech Mono"';
+  ctx.textAlign = 'center';
+  ctx.fillText(wText, x + w/2, y - 10);
+
+  // Height label (right)
+  const hText = hMm !== null ? `${hMm.toFixed(1)} mm` : '...';
+  ctx.save();
+  ctx.translate(x + w + 24, y + h/2);
+  ctx.rotate(Math.PI/2);
+  const hw = ctx.measureText(hText).width + 16;
+  ctx.fillStyle = 'rgba(0,10,20,0.85)';
+  ctx.fillRect(-hw/2, -9, hw, 18);
+  ctx.strokeStyle = CYAN; ctx.lineWidth=1;
+  ctx.strokeRect(-hw/2, -9, hw, 18);
+  ctx.fillStyle = CYAN;
+  ctx.font = 'bold 11px "Share Tech Mono"';
+  ctx.textAlign = 'center';
+  ctx.fillText(hText, 0, 4);
+  ctx.restore();
+}
+
+function redraw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (state.mode === 'twopoint') {
+    const pts = state.points;
+    if (pts.length >= 1) drawPoint(pts[0].x, pts[0].y, 'P1');
+    if (pts.length >= 2) {
+      drawPoint(pts[1].x, pts[1].y, 'P2');
+      const dx = pts[1].x - pts[0].x;
+      const dy = pts[1].y - pts[0].y;
+      const px = Math.sqrt(dx*dx + dy*dy);
+      const mm = state.lastMeasure?.type === 'dist' ? state.lastMeasure.mm : pixelsToMm(px);
+      drawLine(pts[0], pts[1], mm);
+    }
+  } else {
+    if (state.boxStart && state.boxEnd) {
+      const wPx = Math.abs(state.boxEnd.x - state.boxStart.x);
+      const hPx = Math.abs(state.boxEnd.y - state.boxStart.y);
+      const wMm = state.lastMeasure?.type === 'box' ? state.lastMeasure.wMm : pixelsToMm(wPx);
+      const hMm = state.lastMeasure?.type === 'box' ? state.lastMeasure.hMm : pixelsToMm(hPx);
+      drawBBox(state.boxStart, state.boxEnd, wMm, hMm);
+    }
+  }
+}
+
+// ═══════════════════════════════════════════
+// TOUCH / MOUSE INPUT
+// ═══════════════════════════════════════════
+function getPos(e) {
+  const rect = canvas.getBoundingClientRect();
+  const src = e.touches ? e.touches[0] : e;
+  return { x: src.clientX - rect.left, y: src.clientY - rect.top };
+}
+
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const pos = getPos(e);
+  if (state.mode === 'twopoint') handleTap(pos);
+  else { state.boxStart = pos; state.boxEnd = pos; state.isDragging = true; state.lastMeasure = null; }
+}, { passive: false });
+
+canvas.addEventListener('touchmove', e => {
+  e.preventDefault();
+  if (state.mode === 'bbox' && state.isDragging) {
+    state.boxEnd = getPos(e);
+    redraw();
+  }
+}, { passive: false });
+
+canvas.addEventListener('touchend', e => {
+  e.preventDefault();
+  if (state.mode === 'bbox' && state.isDragging) {
+    state.isDragging = false;
+    finalizeBBox();
+  }
+}, { passive: false });
+
+// Mouse fallback (desktop testing)
+canvas.addEventListener('mousedown', e => {
+  const pos = getPos(e);
+  if (state.mode === 'twopoint') handleTap(pos);
+  else { state.boxStart = pos; state.boxEnd = pos; state.isDragging = true; state.lastMeasure = null; }
+});
+canvas.addEventListener('mousemove', e => {
+  if (state.mode === 'bbox' && state.isDragging) {
+    state.boxEnd = getPos(e);
+    redraw();
+  }
+});
+canvas.addEventListener('mouseup', () => {
+  if (state.mode === 'bbox' && state.isDragging) {
+    state.isDragging = false;
+    finalizeBBox();
+  }
+});
+
+function handleTap(pos) {
+  // Calibration mode: collect 2 points then open dialog
+  if (state.pendingCalib) {
+    state.points.push(pos);
+    redraw();
+    if (state.points.length === 2) {
+      document.getElementById('cal-modal').classList.remove('hidden');
+    }
+    return;
+  }
+
+  if (state.points.length >= 2) {
+    state.points = [];
+    state.lastMeasure = null;
+    updateResult(null);
+  }
+  state.points.push(pos);
+
+  if (state.points.length === 2) {
+    const dx = state.points[1].x - state.points[0].x;
+    const dy = state.points[1].y - state.points[0].y;
+    const px = Math.sqrt(dx*dx + dy*dy);
+    const mm = pixelsToMm(px);
+    state.lastMeasure = { type: 'dist', mm };
+    updateResult({ type: 'dist', mm });
+    flashEffect();
+  }
+  redraw();
+  setHint();
+}
+
+function finalizeBBox() {
+  if (!state.boxStart || !state.boxEnd) return;
+  const wPx = Math.abs(state.boxEnd.x - state.boxStart.x);
+  const hPx = Math.abs(state.boxEnd.y - state.boxStart.y);
+  if (wPx < 8 || hPx < 8) return;
+  const wMm = pixelsToMm(wPx);
+  const hMm = pixelsToMm(hPx);
+  state.lastMeasure = { type: 'box', wMm, hMm };
+  updateResult({ type: 'box', wMm, hMm });
+  flashEffect();
+  redraw();
+}
+
+// ═══════════════════════════════════════════
+// RESULT PANEL UPDATE
+// ═══════════════════════════════════════════
+function updateResult(data) {
+  if (!data) {
+    resultPanel.classList.add('hidden');
+    return;
+  }
+  resultPanel.classList.remove('hidden');
+  if (data.type === 'dist') {
+    resultLabel.textContent = 'AVSTÅND';
+    resultValue.textContent = data.mm.toFixed(1);
+    resultSub.textContent = 'mm  ≈ ' + (data.mm/10).toFixed(1) + ' cm';
+  } else {
+    resultLabel.textContent = 'BREDD × HÖJD';
+    resultValue.textContent = `${data.wMm.toFixed(0)} × ${data.hMm.toFixed(0)}`;
+    resultSub.textContent = 'mm';
+  }
+}
+
+// ═══════════════════════════════════════════
+// FLASH EFFECT
+// ═══════════════════════════════════════════
+function flashEffect() {
+  flash.style.opacity = '0.08';
+  setTimeout(() => flash.style.opacity = '0', 80);
+}
+
+// ═══════════════════════════════════════════
+// MODE BUTTONS
+// ═══════════════════════════════════════════
+document.getElementById('btn-two').onclick = () => {
+  state.mode = 'twopoint';
+  state.pendingCalib = false;
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('btn-two').classList.add('active');
+  clearAll(); setHint();
+};
+
+document.getElementById('btn-box').onclick = () => {
+  state.mode = 'bbox';
+  state.pendingCalib = false;
+  document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('btn-box').classList.add('active');
+  clearAll(); setHint();
+};
+
+document.getElementById('btn-cal').onclick = () => {
+  state.pendingCalib = true;
+  state.mode = 'twopoint';
+  state.points = [];
+  state.lastMeasure = null;
+  redraw();
+  hint.textContent = '⚙ TRYCK PÅ OBJEKTETS TVÅ YTTERKANTER';
+  hint.style.color = 'rgba(255,200,0,0.8)';
+};
+
+// ═══════════════════════════════════════════
+// CLEAR
+// ═══════════════════════════════════════════
+document.getElementById('btn-clear').onclick = clearAll;
+
+function clearAll() {
+  state.points = [];
+  state.boxStart = null;
+  state.boxEnd = null;
+  state.isDragging = false;
+  state.lastMeasure = null;
+  state.pendingCalib = false;
+  updateResult(null);
+  redraw();
+  setHint();
+}
+
+// ═══════════════════════════════════════════
+// SCREENSHOT / SHARE
+// ═══════════════════════════════════════════
+document.getElementById('btn-snap').onclick = async () => {
+  flashEffect();
+  // Composite: video frame + canvas overlay
+  const offscreen = document.createElement('canvas');
+  offscreen.width  = window.innerWidth;
+  offscreen.height = window.innerHeight;
+  const oc = offscreen.getContext('2d');
+
+  // Draw video
+  oc.filter = 'saturate(0.6) brightness(0.75) contrast(1.1)';
+  oc.drawImage(video, 0, 0, offscreen.width, offscreen.height);
+  oc.filter = 'none';
+
+  // Dark overlay
+  oc.fillStyle = 'rgba(0,5,15,0.35)';
+  oc.fillRect(0, 0, offscreen.width, offscreen.height);
+
+  // Draw measurements
+  oc.drawImage(canvas, 0, 0);
+
+  // Watermark
+  oc.fillStyle = 'rgba(0,245,255,0.4)';
+  oc.font = '11px "Share Tech Mono"';
+  oc.fillText('CYBER//MEASURE', 14, offscreen.height - 14);
+
+  offscreen.toBlob(async blob => {
+    if (navigator.share && navigator.canShare) {
+      const file = new File([blob], 'cybermeasure.png', { type: 'image/png' });
+      try {
+        await navigator.share({ files: [file], title: 'CYBER//MEASURE' });
+        return;
+      } catch {}
+    }
+    // Fallback: download
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'cybermeasure.png';
+    a.click();
+    URL.revokeObjectURL(url);
+  }, 'image/png');
+};
+
+// ═══════════════════════════════════════════
+// CALIBRATION MODAL
+// ═══════════════════════════════════════════
+document.getElementById('cal-submit').onclick = () => {
+  const val = parseFloat(document.getElementById('cal-input').value);
+  if (isNaN(val) || val <= 0) return;
+  const pts = state.points;
+  if (pts.length < 2) return;
+  const dx = pts[1].x - pts[0].x;
+  const dy = pts[1].y - pts[0].y;
+  const px = Math.sqrt(dx*dx + dy*dy);
+  state.mmPerPixel = val / px;
+  state.calibrated = true;
+  state.pendingCalib = false;
+  document.getElementById('cal-modal').classList.add('hidden');
+  document.getElementById('sensor-status').textContent = `CAL: ${state.mmPerPixel.toFixed(4)} mm/px`;
+  calNote.textContent = '✓ KALIBRERAD';
+  calNote.style.color = 'rgba(0,255,136,0.7)';
+  clearAll();
+};
+
+document.getElementById('cal-skip').onclick = () => {
+  state.pendingCalib = false;
+  document.getElementById('cal-modal').classList.add('hidden');
+  clearAll();
+};
+
+// ═══════════════════════════════════════════
+// GYRO / SENSORS
+// ═══════════════════════════════════════════
+if (window.DeviceMotionEvent) {
+  window.addEventListener('devicemotion', e => {
+    const a = e.accelerationIncludingGravity;
+    if (a) {
+      const angle = Math.atan2(a.x, a.z) * 180 / Math.PI;
+      document.getElementById('sensor-status').textContent =
+        state.calibrated
+          ? `CAL ✓ | TILT: ${angle.toFixed(0)}°`
+          : `TILT: ${angle.toFixed(0)}°`;
+    }
+  });
+}
+
+// ═══════════════════════════════════════════
+// HINTS
+// ═══════════════════════════════════════════
+function setHint() {
+  hint.style.color = 'rgba(0,245,255,0.5)';
+  if (state.mode === 'twopoint') {
+    if (state.points.length === 0) hint.textContent = 'TRYCK PÅ TVÅ PUNKTER FÖR ATT MÄTA';
+    else if (state.points.length === 1) hint.textContent = 'TRYCK PÅ ANDRA PUNKTEN';
+    else hint.textContent = 'TRYCK FÖR ATT MÄTA IGEN';
+  } else {
+    hint.textContent = 'DROG FÖR ATT MARKERA OBJEKT';
+  }
+}
+
+// ═══════════════════════════════════════════
+// SERVICE WORKER (PWA offline)
+// ═══════════════════════════════════════════
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+// Init
+setHint();
+</script>
+</body>
+</html>
